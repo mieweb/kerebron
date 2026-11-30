@@ -48,6 +48,8 @@ test('mobile navigation works', async ({ page }) => {
 
   await menuButton.click();
 
+  await page.waitForTimeout(200);
+
   await expect(
     page.locator('.kb-popup').getByRole('button', {
       name: /table/i,

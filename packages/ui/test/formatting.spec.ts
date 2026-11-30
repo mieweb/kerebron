@@ -19,6 +19,8 @@ test.describe('Formatting tests ', () => {
 
     await expectSelection(page, 'bold');
 
+    await page.waitForTimeout(700);
+
     await page.getByRole('button', { name: /bold/i }).click();
 
     await expect(editor.locator('strong')).toContainText('bold');
