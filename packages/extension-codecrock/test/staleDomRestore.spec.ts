@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test';
 // the block with 'B', external txn / undo restores 'A + base' — the restore
 // equaled lastPushed, so the guard skipped the sync and the DOM stayed at
 // 'B' while the doc said 'A + base'. The next keystroke then pushed the stale
-// DOM text through valueChanged() and overwrote the restored document.
+// DOM text through CodeReplaceEvent and overwrote the restored document.
 //
 // The lastPushed shortcut was removed; only IME composition may skip
 // syncing. Echo transactions are a no-op via computeChange() returning
@@ -110,7 +110,7 @@ test.describe('CodeCrock stale DOM after external restore', () => {
       .toBe(typedText);
 
     // The next keystroke must build on the restored document. Currently
-    // the stale DOM ('B') is pushed through valueChanged and overwrites
+    // the stale DOM ('B') is pushed through CodeReplaceEvent and overwrites
     // the restored text.
     await page.keyboard.press('End');
     await page.keyboard.type('!');

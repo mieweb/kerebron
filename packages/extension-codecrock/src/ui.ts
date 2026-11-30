@@ -60,7 +60,6 @@ export function addEditable(nodeView: CodeNodeView, editor: CoreEditor) {
       tab: '  ',
       indentOn: new RegExp('^(?!)'),
       moveToNewLine: new RegExp('^(?!)'),
-      history: false,
       readOnly: nodeView.config.readOnly,
     },
   );
@@ -164,13 +163,4 @@ export function addResultsElement(nodeView: CodeNodeView) {
   const element = document.createElement('div');
   nodeView.dom.appendChild(element);
   return element;
-}
-
-// Length in UTF-16 code units of the code point ending at index `end - 1`.
-export function precedingCodePointLength(value: string, end: number): number {
-  const low = value.charCodeAt(end - 1);
-  const high = value.charCodeAt(end - 2);
-  return low >= 0xDC00 && low <= 0xDFFF && high >= 0xD800 && high <= 0xDBFF
-    ? 2
-    : 1;
 }

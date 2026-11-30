@@ -1,10 +1,10 @@
 import { Node } from 'prosemirror-model';
+import { TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { CodeCrock, Position } from './CodeCrock.ts';
-import { type Command, TextSelection } from 'prosemirror-state';
 
 import { CodeContentMapper } from '@kerebron/workspace/CodeContentMapper';
 
+import { CodeCrock, CodeTransaction, Position } from './CodeCrock.ts';
 import { CodeNodeView } from './ui.ts';
 
 export function computeChange(oldVal: string, newVal: string) {
@@ -28,30 +28,6 @@ export function computeChange(oldVal: string, newVal: string) {
   }
   return { from: start, to: oldEnd, text: newVal.slice(start, newEnd) };
 }
-
-export const valueChanged = (
-  textUpdate: string,
-  node: Node,
-  getPos: () => number | undefined,
-  view: EditorView,
-) => {
-  const change = computeChange(node.textContent, textUpdate);
-
-  if (change) {
-    const pos = getPos();
-    if ('undefined' !== typeof pos) {
-      const start = pos + 1;
-
-      let pmTr = view.state.tr;
-      pmTr = pmTr.replaceWith(
-        start + change.from,
-        start + change.to,
-        change.text ? view.state.schema.text(change.text) : [],
-      );
-      view.dispatch(pmTr);
-    }
-  }
-};
 
 export const forwardSelection = (
   codeCrock: CodeCrock,
@@ -94,6 +70,76 @@ const asProseMirrorSelection = (
   }
   return TextSelection.create(pmDoc, head, anchor);
 };
+
+/**
+ * Maps a block-text offset (relative to the code block content) from
+ * before one external transaction to after it, built from the
+ * transaction's own ProseMirror position mapping (see
+ * NodeViewCodeCrock). Offsets that end up outside the block after the
+ * transaction are clamped into it.
+ *
+ * A position mapping cannot be reconstructed from old/new text alone:
+ * with repeated text ("foo\nfoo\n" → "foo\n") a text diff cannot tell
+ * which of the identical spans was deleted and maps composition edits
+ * into the wrong copy.
+ */
+export type OffsetMapper = (offset: number) => number;
+
+/**
+ * Map a composition diff (and its selection), expressed in the text the
+ * block had when composition started, through the mappers of the external
+ * transactions that happened meanwhile, so it applies cleanly to the
+ * current document text.
+ *
+ * The mappers are given as a chronological list, one per external
+ * transaction, each mapping block offsets from before that transaction to
+ * after it. Chaining the mappings transaction by transaction keeps a
+ * composition point inside text the external edits did not touch where it
+ * was.
+ *
+ * Returns the original edit unchanged when nothing external changed.
+ */
+export function mapCompositionEditThrough(
+  edit: CodeTransaction,
+  externalMappers: readonly OffsetMapper[],
+): CodeTransaction {
+  let mapped = edit;
+  for (const mapper of externalMappers) {
+    mapped = mapEditThrough(mapped, mapper);
+  }
+  return mapped;
+}
+
+function mapEditThrough(
+  edit: CodeTransaction,
+  mapper: OffsetMapper,
+): CodeTransaction {
+  const from = mapper(edit.from);
+  const to = mapper(edit.to);
+  const inserted = edit.text.length;
+  const compDelta = inserted - (edit.to - edit.from);
+  const mappedCompDelta = inserted - (to - from);
+
+  // Map a post-composition offset (edit applied to the pre-mapper text) to
+  // coordinates in the final text (mapped text with the mapped edit).
+  const mapAfterToFinal = (p: number) => {
+    if (p < edit.from) return mapper(p);
+    if (p <= edit.from + inserted) {
+      return from + (p - edit.from);
+    }
+    return mapper(p - compDelta) + mappedCompDelta;
+  };
+
+  const selection = edit.selection
+    ? {
+      ...edit.selection,
+      start: mapAfterToFinal(edit.selection.start),
+      end: mapAfterToFinal(edit.selection.end),
+    }
+    : undefined;
+
+  return { type: 'replace', from, to, text: edit.text, selection };
+}
 
 export function applyChangeOverPos(
   pos: Position | undefined,

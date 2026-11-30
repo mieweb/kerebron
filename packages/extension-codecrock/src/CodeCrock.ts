@@ -1,9 +1,6 @@
 import { debounce } from '@kerebron/editor/utilities';
 
-import { CodeCrockHistoryImpl } from './CodeCrockHistory.ts';
-import { precedingCodePointLength } from './ui.ts';
-
-const globalWindow = window;
+const globalWindow = globalThis as unknown as typeof window;
 
 type Options = {
   tab: string;
@@ -13,7 +10,6 @@ type Options = {
   catchTab: boolean;
   preserveIdent: boolean;
   addClosing: boolean;
-  history: boolean;
   readOnly?: boolean;
   window: typeof window;
   autoclose: {
@@ -21,6 +17,22 @@ type Options = {
     close: string;
   };
 };
+
+export interface CodeTransaction {
+  type: 'replace';
+  from: number;
+  to: number;
+  text: string;
+  selection?: Position;
+}
+
+export class CodeReplaceEvent extends CustomEvent<CodeTransaction> {
+  constructor(detail: CodeTransaction) {
+    super('code-replace', {
+      detail,
+    });
+  }
+}
 
 const isNavKey = (event: KeyboardEvent) => {
   return event.key.startsWith('Arrow') ||
@@ -36,54 +48,24 @@ export type Position = {
   dir?: '->' | '<-';
 };
 
-export interface CodeCrockHistory {
-  handleKeydown(event: KeyboardEvent): void;
-  handleKeyup(event: KeyboardEvent): void;
-  record(): void;
+function findPreviousWordBoundary(text: string, pos: number) {
+  const match = text.slice(0, pos).match(/\S+\s*$/);
+  return match ? pos - match[0].length : 0;
 }
 
-export const ZWSP = '\u200B';
+function findNextWordBoundary(text: string, pos: number) {
+  const match = text.slice(pos).match(/^\s*\S+\s*/);
+  return match ? pos + match[0].length : text.length;
+}
 
-export function deleteInvisibleBeforeCaret(codeCrock: CodeCrock): boolean {
-  const sel = codeCrock.getSelection();
-  if (!sel || !sel.isCollapsed || sel.rangeCount === 0) return false;
+function isHighSurrogate(text: string, index: number) {
+  const code = text.charCodeAt(index);
+  return code >= 0xD800 && code <= 0xDBFF;
+}
 
-  const range = sel.getRangeAt(0);
-  const node = range.startContainer;
-  if (node.nodeType !== Node.TEXT_NODE) return false;
-
-  const value: string = node.nodeValue || '';
-  const offset = range.startOffset;
-
-  // ZWSP directly before the caret: remove it and the character
-  // preceding it within the same text node.
-  if (offset >= 2 && value[offset - 1] === ZWSP) {
-    const cut = offset - 1 - precedingCodePointLength(value, offset - 1);
-    node.nodeValue = value.slice(0, cut) + value.slice(offset);
-    sel.setBaseAndExtent(node, cut, node, cut);
-    return true;
-  }
-
-  // ZWSP at the start of the text node: the visible character is the
-  // last one of the previous text node.
-  if (offset === 1 && value.startsWith(ZWSP)) {
-    const prevNode = node.previousSibling;
-    if (prevNode?.nodeType === Node.TEXT_NODE && prevNode.nodeValue) {
-      const prevValue = prevNode.nodeValue;
-      const newEnd = prevValue.length -
-        precedingCodePointLength(prevValue, prevValue.length);
-      prevNode.nodeValue = prevValue.slice(0, newEnd);
-      node.nodeValue = value.slice(1);
-      sel.setBaseAndExtent(
-        prevNode,
-        prevNode.nodeValue.length,
-        prevNode,
-        prevNode.nodeValue.length,
-      );
-      return true;
-    }
-  }
-  return false;
+function isLowSurrogate(text: string, index: number) {
+  const code = text.charCodeAt(index);
+  return code >= 0xDC00 && code <= 0xDFFF;
 }
 
 function visit(
@@ -101,16 +83,6 @@ function visit(
   }
 }
 
-function insert(text: string) {
-  text = text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-  document.execCommand('insertHTML', false, text);
-}
-
 function findPadding(text: string): [string, number, number] {
   // Find beginning of previous line.
   let i = text.length - 1;
@@ -125,11 +97,22 @@ function findPadding(text: string): [string, number, number] {
 export class CodeCrock extends EventTarget {
   options: Options;
   private controller = new AbortController();
-  private history?: CodeCrockHistory;
   focus = false;
   composing = false;
-  private prev: string | undefined; // code content prior keydown event
-  debounceHighlight: (...args: any) => void;
+  private compositionBefore?: string;
+  private pendingNativeBefore?: string;
+
+  /**
+   * Optional hook, set by the NodeView. During IME composition the DOM is
+   * not synced with external document changes, so the composition diff is
+   * expressed in the text the block had at compositionstart. The hook maps
+   * that diff (and its selection) through the intervening document changes
+   * before it is dispatched. It receives the base text for diffing.
+   */
+  mapCompositionEdit?: (
+    edit: CodeTransaction,
+    base: string,
+  ) => CodeTransaction;
 
   constructor(
     private editor: HTMLElement,
@@ -148,7 +131,6 @@ export class CodeCrock extends EventTarget {
       catchTab: true,
       preserveIdent: true,
       addClosing: true,
-      history: true,
       window: globalWindow,
       autoclose: {
         open: '',
@@ -156,14 +138,6 @@ export class CodeCrock extends EventTarget {
       },
       ...opt,
     };
-
-    if (this.options.history) {
-      this.history = new CodeCrockHistoryImpl(editor, {
-        isFocused: () => this.focus,
-        save: () => this.save(),
-        restore: (pos) => this.restore(pos),
-      });
-    }
 
     const window = this.options.window;
     const document = window.document;
@@ -210,13 +184,6 @@ export class CodeCrock extends EventTarget {
         this.options.spellcheck ? 'true' : 'false',
       );
     }
-
-    const debounceHighlight = debounce(() => {
-      const pos = this.save();
-      this.highlight(editor, pos);
-      this.restore(pos);
-    }, 500);
-    this.debounceHighlight = debounceHighlight;
 
     const getCaretOffset = (root: HTMLElement) => {
       const sel = this.getSelection();
@@ -294,6 +261,9 @@ export class CodeCrock extends EventTarget {
 
     this.editor.addEventListener('keydown', (event) => {
       if (event.defaultPrevented) return;
+      // During IME composition the browser owns the DOM; keydown events
+      // (e.g. Enter confirming a composition) must not be intercepted.
+      if (event.isComposing || this.composing) return;
 
       const isSelectAll = (event.ctrlKey || event.metaKey) &&
         event.key.toLowerCase() === 'a';
@@ -341,20 +311,12 @@ export class CodeCrock extends EventTarget {
           if (row === 0 && col === 0) {
             event.preventDefault();
             this.dispatchEvent(new CustomEvent('convert-to-paragraph'));
-          } else if (deleteInvisibleBeforeCaret(this)) {
-            event.preventDefault();
-            this.debounceHighlight();
           }
           break;
         }
       }
 
-      this.prev = this.toString();
-      if (this.options.preserveIdent) {
-        handleNewLine(event);
-      } else {
-        legacyNewLineFix(event);
-      }
+      handleNewLine(event);
 
       if (this.options.catchTab) {
         handleTabCharacters(event);
@@ -362,18 +324,7 @@ export class CodeCrock extends EventTarget {
       if (this.options.addClosing) {
         handleSelfClosingCharacters(event);
       }
-      this.history?.handleKeydown(event);
     }, { signal: this.controller.signal });
-
-    if (this.history) {
-      this.editor.addEventListener('keyup', (event) => {
-        if (event.defaultPrevented) return;
-        if (event.isComposing) return;
-
-        this.history?.handleKeyup(event);
-        this.emitUpdate(this.toString());
-      }, { signal: this.controller.signal });
-    }
 
     this.editor.addEventListener('keyup', (event) => {
       if (event.defaultPrevented) return;
@@ -381,19 +332,48 @@ export class CodeCrock extends EventTarget {
       if (isNavKey(event)) syncSelectionNow();
     }, { signal: this.controller.signal });
 
-    this.editor.addEventListener('input', (event) => {
-      if ((event as InputEvent).isComposing) return;
+    this.editor.addEventListener(
+      'beforeinput',
+      (event: InputEvent) => {
+        if (this.composing) return;
 
-      if (this.prev !== this.toString()) debounceHighlight();
-      this.emitUpdate(this.toString());
-    }, { signal: this.controller.signal });
+        if (event.inputType.startsWith('insert')) {
+          this.handleInsert(event);
+        } else if (event.inputType.startsWith('delete')) {
+          this.handleDelete(event);
+        }
+      },
+      { signal: this.controller.signal },
+    );
+
+    this.editor.addEventListener(
+      'input',
+      (event: InputEvent) => {
+        // Composition edits are reconciled as one diff on compositionend.
+        if (this.composing || event.inputType === 'insertCompositionText') {
+          return;
+        }
+        const before = this.pendingNativeBefore;
+        this.pendingNativeBefore = undefined;
+        if (before !== undefined) this.reconcileNativeEdit(before);
+      },
+      { signal: this.controller.signal },
+    );
 
     this.editor.addEventListener('compositionstart', () => {
       this.composing = true;
+      // Snapshot the text before the IME mutates the DOM natively;
+      // compositionend diffs against it to sync ProseMirror.
+      this.compositionBefore = this.toString();
     }, { signal: this.controller.signal });
 
     this.editor.addEventListener('compositionend', () => {
       this.composing = false;
+      const before = this.compositionBefore;
+      this.compositionBefore = undefined;
+      if (before !== undefined) {
+        this.reconcileNativeEdit(before, this.mapCompositionEdit);
+      }
     }, { signal: this.controller.signal });
 
     this.editor.addEventListener('focus', (_event) => {
@@ -405,17 +385,11 @@ export class CodeCrock extends EventTarget {
     }, { signal: this.controller.signal });
 
     this.editor.addEventListener('paste', (event) => {
-      this.history?.record();
-      handlePaste(event);
-      this.history?.record();
-      this.emitUpdate(this.toString());
+      this.handlePaste(event);
     }, { signal: this.controller.signal });
 
     this.editor.addEventListener('cut', (event) => {
-      this.history?.record();
-      handleCut(event);
-      this.history?.record();
-      this.emitUpdate(this.toString());
+      this.handleCut(event);
     }, { signal: this.controller.signal });
 
     const beforeCursor = () => {
@@ -443,144 +417,400 @@ export class CodeCrock extends EventTarget {
     };
 
     const handleNewLine = (event: KeyboardEvent) => {
-      if (event.key === 'Enter') {
-        const before = beforeCursor();
-        const after = afterCursor();
-
-        let [padding] = findPadding(before);
-        let newLinePadding = padding;
-
-        // If last symbol is "{" ident new line
-        if (this.options.indentOn.test(before)) {
-          newLinePadding += this.options.tab;
-        }
-
-        // Preserve padding
-        if (newLinePadding.length > 0) {
-          event.preventDefault();
-          event.stopPropagation();
-          insert('\n' + newLinePadding);
-        } else {
-          legacyNewLineFix(event);
-        }
-
-        // Place adjacent "}" on next line
-        if (
-          newLinePadding !== padding && this.options.moveToNewLine.test(after)
-        ) {
-          const pos = this.save();
-          insert('\n' + padding);
-          this.restore(pos);
-        }
-      }
-    };
-
-    const legacyNewLineFix = (event: KeyboardEvent) => {
       if (event.key !== 'Enter') return;
-      const atEnd = afterCursor() == '';
-      // Firefox (legacy mode) inserts <div><br></div> on Enter.
-      // Chromium plaintext-only inserts a doubled '\n\n' when the caret
-      // is at the end of the text (an extra newline so the new line is
-      // visible for the caret). Normalize both to a single '\n' plus a
-      // zero-width space, with the caret placed between them.
-      if (isLegacy || atEnd) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (atEnd) {
-          insert('\n' + ZWSP);
-          const pos = this.save();
-          if (pos) {
-            pos.start = --pos.end;
-            this.restore(pos);
-          }
-        } else {
-          insert('\n');
-        }
+
+      const pos = this.save();
+      if (!pos) return;
+
+      const before = beforeCursor();
+      const after = afterCursor();
+
+      let [padding] = findPadding(before);
+      let newLinePadding = padding;
+
+      // If last symbol is "{" ident new line
+      if (this.options.indentOn.test(before)) {
+        newLinePadding += this.options.tab;
       }
+
+      let text = '\n' + newLinePadding;
+
+      // Place adjacent "}" on next line
+      if (
+        newLinePadding !== padding && this.options.moveToNewLine.test(after)
+      ) {
+        text += '\n' + padding;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+
+      // The ProseMirror document is the source of truth: it applies the
+      // change and syncs it back into the contenteditable (including the
+      // caret position).
+      const caret = Math.min(pos.start, pos.end) + text.length;
+      this.dispatchEvent(
+        new CodeReplaceEvent({
+          type: 'replace',
+          from: pos.start,
+          to: pos.end,
+          text,
+          selection: { start: caret, end: caret },
+        }),
+      );
     };
 
     const handleSelfClosingCharacters = (event: KeyboardEvent) => {
       const open = this.options.autoclose.open;
       const close = this.options.autoclose.close;
-      if (open.includes(event.key)) {
-        event.preventDefault();
-        const pos = this.save();
-        const wrapText = pos && pos.start == pos.end
-          ? ''
-          : (this.getSelection()?.toString() || '');
-        const text = event.key + wrapText +
-          (close[open.indexOf(event.key)] ?? '');
-        insert(text);
-        if (pos) {
-          pos.start++;
-          pos.end++;
-          this.restore(pos);
-        }
-      }
+      if (!open.includes(event.key)) return;
+
+      event.preventDefault();
+
+      const pos = this.save();
+      if (!pos) return;
+
+      const wrapText = pos.start == pos.end
+        ? ''
+        : (this.getSelection()?.toString() || '');
+      const text = event.key + wrapText +
+        (close[open.indexOf(event.key)] ?? '');
+
+      this.dispatchEvent(
+        new CodeReplaceEvent({
+          type: 'replace',
+          from: pos.start,
+          to: pos.end,
+          text,
+          selection: { start: pos.start + 1, end: pos.start + 1 },
+        }),
+      );
+
+      this.restore({ start: pos.start + 1, end: pos.start + 1 });
     };
 
     const handleTabCharacters = (event: KeyboardEvent) => {
-      if (event.key === 'Tab') {
-        event.preventDefault();
-        if (event.shiftKey) {
-          const before = beforeCursor();
-          let [padding, start] = findPadding(before);
-          if (padding.length > 0) {
-            const pos = this.save();
-            // Remove full length tab or just remaining padding
-            const len = Math.min(this.options.tab.length, padding.length);
-            this.restore({ start, end: start + len });
-            document.execCommand('delete');
-            if (pos) {
-              pos.start -= len;
-              pos.end -= len;
-              this.restore(pos);
-            }
-          }
-        } else {
-          insert(this.options.tab);
+      if (event.key !== 'Tab') return;
+
+      event.preventDefault();
+
+      const pos = this.save();
+      if (!pos) return;
+
+      if (event.shiftKey) {
+        const [padding, start] = findPadding(beforeCursor());
+        if (padding.length > 0) {
+          // Remove full length tab or just remaining padding
+          const len = Math.min(this.options.tab.length, padding.length);
+          const caret = Math.max(start, Math.min(pos.start, pos.end) - len);
+          this.dispatchEvent(
+            new CodeReplaceEvent({
+              type: 'replace',
+              from: start,
+              to: start + len,
+              text: '',
+              selection: { start: caret, end: caret },
+            }),
+          );
         }
+      } else {
+        const caret = Math.min(pos.start, pos.end) + this.options.tab.length;
+        this.dispatchEvent(
+          new CodeReplaceEvent({
+            type: 'replace',
+            from: pos.start,
+            to: pos.end,
+            text: this.options.tab,
+            selection: { start: caret, end: caret },
+          }),
+        );
       }
     };
+  }
 
-    const handlePaste = (event: ClipboardEvent) => {
-      if (event.defaultPrevented) return;
-      event.preventDefault();
-      const originalEvent = (event as any).originalEvent ?? event;
-      const text = originalEvent.clipboardData.getData('text/plain').replace(
-        /\r\n?/g,
-        '\n',
+  handlePaste(event: ClipboardEvent) {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    const originalEvent = (event as any).originalEvent ?? event;
+    const text = originalEvent.clipboardData.getData('text/plain').replace(
+      /\r\n?/g,
+      '\n',
+    );
+    const pos = this.save();
+
+    if (pos) {
+      const base = Math.min(pos.start, pos.end);
+      const selection: Position = {
+        start: base + text.length,
+        end: base + text.length,
+        dir: '<-',
+      };
+      this.dispatchEvent(
+        new CodeReplaceEvent({
+          type: 'replace',
+          from: pos.start,
+          to: pos.end,
+          text,
+          selection,
+        }),
       );
-      const pos = this.save();
-      insert(text);
-      this.highlight(editor);
-      if (pos) {
-        this.restore({
-          start: Math.min(pos.start, pos.end) + text.length,
-          end: Math.min(pos.start, pos.end) + text.length,
-          dir: '<-',
-        });
+
+      this.restore(selection);
+    }
+  }
+
+  handleCut(event: ClipboardEvent) {
+    const selection = this.getSelection();
+    if (!selection) {
+      return;
+    }
+    const pos = this.save();
+    if (!pos) {
+      return;
+    }
+
+    const originalEvent = (event as any).originalEvent ?? event;
+    originalEvent.clipboardData.setData('text/plain', selection.toString());
+
+    if (!event.cancelable) return false;
+
+    event.preventDefault();
+
+    const caret = Math.min(pos.start, pos.end);
+    this.dispatchEvent(
+      new CodeReplaceEvent({
+        type: 'replace',
+        from: pos.start,
+        to: pos.end,
+        text: '',
+        selection: { start: caret, end: caret },
+      }),
+    );
+  }
+
+  handleInsert(event: InputEvent) {
+    const { inputType, data } = event;
+
+    // Native IME edits cannot be canceled; they are reconciled as a single
+    // diff on compositionend instead of rewriting the DOM mid-composition.
+    if (this.composing || inputType === 'insertCompositionText') {
+      return false;
+    }
+
+    let pos = this.save();
+    if (!pos) {
+      return;
+    }
+
+    let text = '';
+
+    switch (inputType) {
+      case 'insertText':
+        text = data ?? '';
+        break;
+
+      case 'insertReplacementText': { // eg. spell-check
+        text = data ?? event.dataTransfer?.getData('text/plain') ?? '';
+        const targetRange = event.getTargetRanges()[0];
+        if (targetRange) {
+          const target = this.posFromRange(targetRange);
+          if (target) {
+            pos = target;
+          }
+        }
+        break;
       }
+
+      case 'insertLineBreak':
+      case 'insertParagraph':
+        text = '\n';
+        break;
+
+      case 'insertFromPaste':
+      case 'insertFromDrop':
+        text = event.dataTransfer?.getData('text/plain') ?? '';
+        break;
+
+      default:
+        // Unhandled insertion type: let it proceed natively and reconcile
+        // the diff on `input`.
+        this.pendingNativeBefore = this.toString();
+        return true;
+    }
+
+    if (!event.cancelable) {
+      // Cannot prevent the native insertion; snapshot and let the `input`
+      // listener reconcile the DOM mutation into ProseMirror.
+      this.pendingNativeBefore = this.toString();
+      return true;
+    }
+    event.preventDefault();
+
+    const caret = Math.min(pos.start, pos.end) + text.length;
+    this.dispatchEvent(
+      new CodeReplaceEvent({
+        type: 'replace',
+        from: pos.start,
+        to: pos.end,
+        text,
+        selection: { start: caret, end: caret },
+      }),
+    );
+
+    return true;
+  }
+
+  handleDelete(event: InputEvent) {
+    const { inputType } = event;
+
+    // Native IME deletion cannot be canceled; reconciled on compositionend.
+    if (this.composing) {
+      return false;
+    }
+
+    const pos = this.save();
+    if (!pos) {
+      return;
+    }
+
+    const targetRange = event.getTargetRanges()[0];
+    const target = targetRange ? this.posFromRange(targetRange) : undefined;
+    let start = target?.start ?? pos.start;
+    let end = target?.end ?? pos.end;
+
+    if (start === end) {
+      switch (inputType) {
+        case 'deleteContentBackward': {
+          const text = this.editor.textContent;
+          start = Math.max(0, start - 1);
+          if (isLowSurrogate(text, start) && isHighSurrogate(text, start - 1)) {
+            start--;
+          }
+          break;
+        }
+
+        case 'deleteContentForward': {
+          const text = this.editor.textContent;
+          end = Math.min(text.length, end + 1);
+          if (isHighSurrogate(text, end - 1) && isLowSurrogate(text, end)) {
+            end++;
+          }
+          break;
+        }
+
+        case 'deleteWordBackward':
+          start = findPreviousWordBoundary(this.editor.textContent, start);
+          break;
+
+        case 'deleteWordForward':
+          end = findNextWordBoundary(this.editor.textContent, end);
+          break;
+
+        case 'deleteHardLineBackward':
+          start = this.editor.textContent.lastIndexOf('\n', start - 1) + 1;
+          break;
+
+        case 'deleteHardLineForward': {
+          const newline = this.editor.textContent.indexOf('\n', end);
+          end = newline === -1 ? this.editor.textContent.length : newline;
+          break;
+        }
+
+        default:
+          // Unhandled deletion type (e.g. deleteSoftLineBackward): let it
+          // proceed natively and reconcile the diff on `input`.
+          this.pendingNativeBefore = this.toString();
+          return true;
+      }
+    }
+
+    if (!event.cancelable) {
+      // Cannot prevent the native deletion; snapshot and let the `input`
+      // listener reconcile the DOM mutation into ProseMirror.
+      this.pendingNativeBefore = this.toString();
+      return true;
+    }
+    event.preventDefault();
+
+    const caret = Math.min(start, end);
+    this.dispatchEvent(
+      new CodeReplaceEvent({
+        type: 'replace',
+        from: start,
+        to: end,
+        text: '',
+        selection: { start: caret, end: caret },
+      }),
+    );
+
+    return true;
+  }
+
+  private reconcileNativeEdit(
+    before: string,
+    mapEdit?: (edit: CodeTransaction, base: string) => CodeTransaction,
+  ) {
+    const after = this.toString();
+
+    let start = 0;
+    const max = Math.min(before.length, after.length);
+    while (start < max && before[start] === after[start]) start++;
+
+    let endBefore = before.length;
+    let endAfter = after.length;
+    while (
+      endBefore > start && endAfter > start &&
+      before[endBefore - 1] === after[endAfter - 1]
+    ) {
+      endBefore--;
+      endAfter--;
+    }
+
+    const text = after.slice(start, endAfter);
+    if (start === endBefore && text.length === 0) return;
+
+    const edit: CodeTransaction = {
+      type: 'replace',
+      from: start,
+      to: endBefore,
+      text,
+      selection: this.save(),
     };
 
-    const handleCut = (event: ClipboardEvent) => {
-      const selection = this.getSelection();
-      if (!selection) {
-        return;
-      }
-      const pos = this.save();
-      const originalEvent = (event as any).originalEvent ?? event;
-      originalEvent.clipboardData.setData('text/plain', selection.toString());
-      document.execCommand('delete');
-      this.highlight(editor);
-      if (pos) {
-        this.restore({
-          start: Math.min(pos.start, pos.end),
-          end: Math.min(pos.start, pos.end),
-          dir: '<-',
-        });
-      }
-      event.preventDefault();
+    this.dispatchEvent(
+      new CodeReplaceEvent(mapEdit ? mapEdit(edit, before) : edit),
+    );
+  }
+
+  /**
+   * Map a DOM range inside the editor to plain-text offsets, using the
+   * same text-node traversal as `save()`.
+   */
+  private posFromRange(range: StaticRange): Position | undefined {
+    const { startContainer, startOffset, endContainer, endOffset } = range;
+    if (
+      !this.editor.contains(startContainer) ||
+      !this.editor.contains(endContainer)
+    ) {
+      return undefined;
+    }
+
+    const doc = this.editor.ownerDocument;
+    const start = doc.createRange();
+    start.selectNodeContents(this.editor);
+    start.setEnd(startContainer, startOffset);
+
+    const end = doc.createRange();
+    end.selectNodeContents(this.editor);
+    end.setEnd(endContainer, endOffset);
+
+    const from = start.toString().length;
+    const to = end.toString().length;
+
+    return {
+      start: Math.min(from, to),
+      end: Math.max(from, to),
+      dir: from <= to ? '->' : '<-',
     };
   }
 
@@ -609,21 +839,12 @@ export class CodeCrock extends EventTarget {
   }
 
   override toString() {
-    return this.editor.textContent.replaceAll(ZWSP, '') || '';
+    return this.editor.textContent || '';
   }
 
-  updateOptions(newOptions: Partial<Options>) {
-    Object.assign(this.options, newOptions);
-  }
-
-  updateCode(code: string, callOnUpdate: boolean = true) {
+  updateCode(code: string) {
     this.editor.textContent = code;
     this.highlight(this.editor);
-    callOnUpdate && this.emitUpdate(code);
-  }
-
-  private emitUpdate(code: string) {
-    this.dispatchEvent(new CustomEvent('update', { detail: code }));
   }
 
   save(): Position | undefined {

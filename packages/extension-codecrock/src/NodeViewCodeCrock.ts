@@ -1,4 +1,5 @@
 import { Node as PmNode } from 'prosemirror-model';
+import { TextSelection, type Transaction } from 'prosemirror-state';
 import {
   Decoration,
   DecorationAttrs,
@@ -13,7 +14,7 @@ import { getRuntimeUri } from '@kerebron/editor/uri';
 import { Workspace } from '@kerebron/workspace';
 import type { GetLocalPos } from '@kerebron/ui/utilities/dom';
 
-import { CodeCrock, Position } from './CodeCrock.ts';
+import { CodeCrock, CodeReplaceEvent, Position } from './CodeCrock.ts';
 import { TreeSitterHighlighter } from './TreeSitterHighlighter.ts';
 import { DecorationInline, Decorator } from './Decorator.ts';
 import { refreshNumbers } from './codeCrockLineNumbers.ts';
@@ -22,8 +23,9 @@ import {
   applyChangeOverPos,
   computeChange,
   forwardSelection,
+  mapCompositionEditThrough,
+  type OffsetMapper,
   performSnapshot,
-  valueChanged,
 } from './utils.ts';
 import {
   addEditable,
@@ -39,7 +41,6 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
 
   dom: HTMLDivElement;
   codeCrock: CodeCrock;
-  updating: boolean;
   editable: HTMLDivElement;
   highlighter: TreeSitterHighlighter;
   decorator: Decorator;
@@ -48,6 +49,10 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
 
   lang: string;
   workspace: Workspace;
+
+  pendingSelection?: Position;
+  compositionMappers: OffsetMapper[] = [];
+  private readonly lifecycleController = new AbortController();
 
   constructor(
     public readonly editor: CoreEditor,
@@ -62,7 +67,6 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
 
     this.workspace = editor.di.resolve('workspace')!;
 
-    this.updating = false;
     const dom = document.createElement('div');
     this.dom = dom;
     dom.className = 'codecrock-root';
@@ -92,34 +96,86 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
 
     this.codeCrock = codeCrock;
 
+    // While composing, update() accepts external doc changes without
+    // syncing the DOM, so the compositionend diff is expressed in the text
+    // from compositionstart. Map it through the external changes recorded
+    // transaction by transaction (see the transaction listener below and
+    // the compositionstart listener on this.editable) before it is applied,
+    // otherwise stale offsets can throw or spill into a following node.
+    this.codeCrock.mapCompositionEdit = (edit) =>
+      mapCompositionEditThrough(edit, this.compositionMappers.splice(0));
+
+    this.editable.addEventListener('compositionstart', () => {
+      this.compositionMappers.length = 0;
+    }, { signal: this.lifecycleController.signal });
+
+    this.editor.addEventListener('transaction', (event) => {
+      if (!this.codeCrock.composing) return;
+      const tr = (event as CustomEvent<{ transaction?: Transaction }>).detail
+        ?.transaction;
+      if (!tr?.docChanged) return;
+      const startNew = this.getPos();
+      if (startNew === undefined) return;
+      // Position of the block start in the transaction's pre-state doc.
+      const startOld = tr.mapping.invert().map(startNew, -1);
+      const baseOld = startOld + 1;
+      const baseNew = startNew + 1;
+      const newLen = this.node.textContent.length;
+      const mapping = tr.mapping;
+      this.compositionMappers.push((offset) => {
+        const mapped = mapping.map(baseOld + offset, -1) - baseNew;
+        return Math.max(0, Math.min(mapped, newLen));
+      });
+    }, { signal: this.lifecycleController.signal });
+
     this.codeCrock.addEventListener('selectionchange', () => {
-      if (!this.updating) {
-        forwardSelection(this.codeCrock, this.view, this.getPos, this.node);
-      }
+      forwardSelection(this.codeCrock, this.view, this.getPos, this.node);
     });
 
-    this.codeCrock.addEventListener('update', () => {
-      if (!this.updating) {
-        const textUpdate = this.codeCrock.toString();
-        valueChanged(textUpdate, this.node, this.getPos, this.view);
-        if (document.activeElement === this.editable) {
-          forwardSelection(this.codeCrock, this.view, this.getPos, this.node);
-        }
+    this.codeCrock.addEventListener('code-replace', (event) => {
+      if (event instanceof CodeReplaceEvent) {
+        const change = event.detail;
+        const pos = this.getPos();
+        if ('undefined' !== typeof pos) {
+          const start = pos + 1;
 
-        const { version, getContentMapper } = performSnapshot(
-          this,
-          this.codeCrock,
-        );
+          let pmTr = this.view.state.tr;
+          pmTr = pmTr.replaceWith(
+            start + Math.min(change.from, change.to),
+            start + Math.max(change.from, change.to),
+            change.text ? this.view.state.schema.text(change.text) : [],
+          );
 
-        const uri = getRuntimeUri(this.node);
-        if (uri) {
-          this.workspace.modifyFile({
-            lang: this.lang,
-            uri,
-            version,
-            getContentMapper,
-            getPos: () => this.getPos(),
-          });
+          const selection = change.selection;
+          if (selection) {
+            const anchor = start + selection.start;
+            const head = start + selection.end;
+            pmTr = pmTr.setSelection(
+              selection.dir === '<-'
+                ? TextSelection.create(pmTr.doc, anchor, head)
+                : TextSelection.create(pmTr.doc, head, anchor),
+            );
+          }
+
+          this.pendingSelection = selection;
+          this.view.dispatch(pmTr);
+          this.pendingSelection = undefined;
+
+          const { version, getContentMapper } = performSnapshot(
+            this,
+            this.codeCrock,
+          );
+
+          const uri = getRuntimeUri(this.node);
+          if (uri) {
+            this.workspace.modifyFile({
+              lang: this.lang,
+              uri,
+              version,
+              getContentMapper,
+              getPos: () => this.getPos(),
+            });
+          }
         }
       }
     });
@@ -154,7 +210,7 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
   }
 
   init() {
-    this.codeCrock.updateCode(this.node.textContent, false);
+    this.codeCrock.updateCode(this.node.textContent);
     if (this.node.attrs.lang) {
       this.setLang(this.node.attrs.lang);
     }
@@ -162,7 +218,6 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
 
   setSelection(anchor: number, head: number) {
     this.editable.focus();
-    this.updating = true;
 
     const posJar: Position = {
       start: Math.min(anchor, head),
@@ -170,8 +225,6 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
       dir: (anchor <= head) ? '->' : '<-',
     };
     this.codeCrock.restore(posJar);
-
-    this.updating = false;
   }
 
   highlight(editable: HTMLElement) {
@@ -241,6 +294,11 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
 
     const oldNode = this.node;
 
+    if (this.codeCrock.composing) {
+      this.node = updateNode;
+      return true;
+    }
+
     const content = this.codeCrock.toString();
 
     const change = computeChange(
@@ -249,18 +307,9 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
     );
 
     if (change) {
-      if (this.codeCrock.composing) {
-        this.node = updateNode;
-        return true;
-      }
       const savedPos = this.codeCrock.save();
-
-      const pos = applyChangeOverPos(savedPos, change);
-
-      this.updating = true;
-      this.codeCrock.updateCode(updateNode.textContent, true);
-      this.updating = false;
-
+      const pos = this.pendingSelection ?? applyChangeOverPos(savedPos, change);
+      this.codeCrock.updateCode(updateNode.textContent);
       if (pos) {
         this.codeCrock.restore(pos);
       }
@@ -295,7 +344,10 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
       }
       case 'keyup':
       case 'keypress':
-      case 'beforeinput':
+      case 'beforeinput': {
+        const { inputType } = event as InputEvent;
+        return inputType !== 'historyUndo' && inputType !== 'historyRedo';
+      }
       case 'input':
       case 'compositionstart':
       case 'compositionupdate':

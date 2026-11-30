@@ -10,7 +10,7 @@ function caretRowCol(page: Page): Promise<[number, number] | null> {
     const pre = document.createRange();
     pre.selectNodeContents(el);
     pre.setEnd(range.endContainer, range.endOffset);
-    const before = pre.toString().replace(/\u200B/g, '');
+    const before = pre.toString();
     const lines = before.split('\n');
     return [lines.length - 1, lines[lines.length - 1].length];
   });
@@ -43,17 +43,18 @@ test.describe('Code editing', () => {
     const codeBlock = page.locator('.codecrock').last();
     await expect(codeBlock).toBeVisible();
 
-    // Firefox legacy mode and the Chromium newline normalization insert a
-    // zero-width space after a trailing newline - strip it before comparing.
-    const content = await codeBlock.evaluate((el) =>
-      (el.textContent || '').replace(/\u200B/g, '')
-    );
+    const content = await codeBlock.evaluate((el) => el.textContent || '');
 
     const expected = 'console.log();\nconsole.log();\nconsole.log();\n```\n';
     expect(content).toBe(expected);
   });
 
-  test('should prepend codeblock', async ({ page }) => {
+  test('should prepend codeblock', async ({ page, browserName }) => {
+    test.skip(
+      browserName === 'webkit',
+      'Known WebKit issue https://bugs.webkit.org/show_bug.cgi?id=15256',
+    );
+
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
@@ -76,7 +77,7 @@ test.describe('Code editing', () => {
     await expect(page.locator('.kb-editor h1', { hasText: 'Doc title' }))
       .toBeVisible();
     const codeText = await page.locator('.codecrock').evaluate((el) =>
-      (el.textContent || '').replace(/\u200B/g, '')
+      el.textContent || ''
     );
     expect(codeText).toBe('console.log();');
   });
@@ -111,7 +112,7 @@ test.describe('Code editing', () => {
     await expect(footer).toHaveText('Doc footer');
 
     const codeText = await page.locator('.codecrock').evaluate((el) =>
-      (el.textContent || '').replace(/\u200B/g, '')
+      el.textContent || ''
     );
     expect(codeText).toBe('console.log();');
   });
@@ -148,7 +149,7 @@ test.describe('Code editing', () => {
     await expect(footer).toHaveText('Doc footer');
 
     const codeText = await page.locator('.codecrock').evaluate((el) =>
-      (el.textContent || '').replace(/\u200B/g, '')
+      el.textContent || ''
     );
     expect(codeText).toBe('console.log();\nreturn 42;');
   });
@@ -235,7 +236,7 @@ test.describe('Code editing', () => {
     await page.keyboard.type('9');
     // The '9' is appended at the end of the code block
     const codeText = await page.locator('.codecrock').evaluate((el) =>
-      (el.textContent || '').replace(/\u200B/g, '')
+      el.textContent || ''
     );
     expect(codeText).toBe('123456789');
   });
@@ -292,7 +293,7 @@ test.describe('Code editing', () => {
     // deletes the last character.
     await page.waitForTimeout(300);
     const codeText = await page.locator('.codecrock').evaluate((el) =>
-      (el.textContent || '').replace(/\u200B/g, '')
+      el.textContent || ''
     );
     expect(codeText).toBe('Test\nSecond lin');
 
@@ -302,7 +303,7 @@ test.describe('Code editing', () => {
     await page.keyboard.press('Backspace');
     await page.waitForTimeout(300);
     const codeText2 = await page.locator('.codecrock').evaluate((el) =>
-      (el.textContent || '').replace(/\u200B/g, '')
+      el.textContent || ''
     );
     expect(codeText2).toBe('Test\nSecond l');
   });
@@ -364,7 +365,7 @@ test.describe('Code editing', () => {
     await expect(codeBlock).toHaveCount(1);
 
     const codeText = await page.locator('.codecrock').evaluate((el) =>
-      (el.textContent || '').replace(/\u200B/g, '')
+      el.textContent || ''
     );
     expect(codeText).toBe('Test\nSecond line\nThird line');
   });

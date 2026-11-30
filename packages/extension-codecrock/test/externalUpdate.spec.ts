@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 // Regression test for the NodeViewCodeCrock update() guard: while a code
 // block is focused, an external document change (collaborative edit or
 // programmatic replacement) must still sync the CodeCrock DOM. Otherwise
-// the next keyup dispatches stale DOM text through valueChanged and
+// the next keystroke dispatches stale DOM text through CodeReplaceEvent and
 // overwrites the external change. Only IME composition may skip syncing.
 test.describe('CodeCrock external update while focused', () => {
   test('should sync DOM on external doc change and not overwrite it on next keystroke', async ({ page }) => {
@@ -59,7 +59,7 @@ test.describe('CodeCrock external update while focused', () => {
     expect(synced.domText).toBe(externalText);
 
     // The next keystroke must build on the external text, not resurrect
-    // the stale pre-change DOM content via valueChanged.
+    // the stale pre-change DOM content through CodeReplaceEvent.
     await page.keyboard.press('End');
     await page.keyboard.type('!');
     await page.waitForTimeout(300);
