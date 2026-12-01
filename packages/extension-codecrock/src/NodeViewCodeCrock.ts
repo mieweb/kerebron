@@ -313,9 +313,9 @@ export class NodeViewCodeCrock implements NodeView, CodeNodeView {
       if (pos) {
         this.codeCrock.restore(pos);
       }
+    } else {
+      this.codeCrock.forceHighlight();
     }
-
-    this.codeCrock.forceHighlight();
 
     this.node = updateNode;
     if (updateNode.attrs.lang !== oldNode.attrs.lang) {
