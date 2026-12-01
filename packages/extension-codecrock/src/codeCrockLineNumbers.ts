@@ -14,6 +14,10 @@ export const lineNumberOptions: Options = {
   color: '',
 };
 
+export function countLines(code: string): number {
+  return code.split('\n').length;
+}
+
 export function withLineNumbers(
   highlight: (e: HTMLElement) => void,
   options: Partial<Options> = {},
@@ -34,7 +38,7 @@ export function withLineNumbers(
     }
 
     const code = editor.textContent || '';
-    const linesCount = code.replace(/\n$/g, '').split('\n').length;
+    const linesCount = countLines(code);
 
     let text = '';
     for (let i = 0; i < linesCount; i++) {
@@ -50,7 +54,7 @@ export function refreshNumbers(
   editor: HTMLElement,
 ) {
   const code = editor.textContent || '';
-  const linesCount = code.replace(/\n$/g, '').split('\n').length;
+  const linesCount = countLines(code);
 
   let text = '';
   for (let i = 0; i < linesCount; i++) {

@@ -87,6 +87,10 @@ export class Decorator {
       lastIndex = currentIdx;
     }
 
+    if (code.endsWith('\n')) {
+      html += '<br />';
+    }
+
     return html;
   }
 }

@@ -956,12 +956,12 @@ export class CodeCrock extends EventTarget {
       if (el.nodeType !== Node.TEXT_NODE) return;
 
       const len = (el.nodeValue || '').length;
-      if (current + len > pos.start) {
+      if (current + len >= pos.start) {
         if (!startNode) {
           startNode = el;
           startOffset = pos.start - current;
         }
-        if (current + len > pos.end) {
+        if (current + len >= pos.end) {
           endNode = el;
           endOffset = pos.end - current;
           return 'stop';
