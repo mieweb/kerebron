@@ -101,6 +101,7 @@ export class CodeCrock extends EventTarget {
   composing = false;
   private compositionBefore?: string;
   private pendingNativeBefore?: string;
+  private rawHighlight: (e: HTMLElement, pos?: Position) => void;
 
   /**
    * Optional hook, set by the NodeView. During IME composition the DOM is
@@ -121,6 +122,7 @@ export class CodeCrock extends EventTarget {
   ) {
     super();
 
+    this.rawHighlight = highlight;
     this.highlight = debounce(highlight, 100);
 
     this.options = {
@@ -844,7 +846,7 @@ export class CodeCrock extends EventTarget {
 
   updateCode(code: string) {
     this.editor.textContent = code;
-    this.highlight(this.editor);
+    this.rawHighlight(this.editor);
   }
 
   save(): Position | undefined {
