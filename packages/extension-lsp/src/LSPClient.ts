@@ -5,6 +5,7 @@ import {
 } from 'vscode-languageserver-protocol';
 
 import { EditorUi } from '@kerebron/editor';
+import { debounceWithCancel } from '@kerebron/editor/utilities';
 import type { ContentMapper, WorkspaceModifyParams } from '@kerebron/workspace';
 import { contentChangesFor } from './computeIncrementalChanges.ts';
 
@@ -295,6 +296,8 @@ export class LSPClientImpl extends EventTarget implements LSPClient {
   }
 
   destroy(): void {
+    for (const d of this.changeDebounces.values()) d.cancel();
+    this.changeDebounces.clear();
     this.transport.removeEventListener('message', this.receiveListener);
     this.transport.removeEventListener('open', this.startInitializingListener);
   }
@@ -302,6 +305,13 @@ export class LSPClientImpl extends EventTarget implements LSPClient {
   get lang(): string {
     return this.config.lang;
   }
+
+  /** Per-uri debounced didChange senders. */
+  private changeDebounces = new Map<
+    string,
+    { start: () => void; cancel: () => void }
+  >();
+  private readonly changeDebounceMs = 300;
 
   startInitializing() {
     if (this.initializing) {
@@ -459,6 +469,23 @@ export class LSPClientImpl extends EventTarget implements LSPClient {
       return this.didOpen(entry);
     }
 
+    let debounced = this.changeDebounces.get(entry.uri);
+    if (!debounced) {
+      const { start, cancel } = debounceWithCancel(
+        () => {
+          this.changeDebounces.delete(entry.uri);
+          void this.sendChange(entry);
+        },
+        this.changeDebounceMs,
+      );
+      debounced = { start, cancel };
+      this.changeDebounces.set(entry.uri, debounced);
+    }
+    debounced.start();
+    return true;
+  }
+
+  private async sendChange(entry: LSPEntry): Promise<boolean> {
     const mapper = await entry.getContentMapper();
     const text = mapper.getTextContent();
 
@@ -487,7 +514,20 @@ export class LSPClientImpl extends EventTarget implements LSPClient {
     return true;
   }
 
+  private async flushChange(uri: string): Promise<void> {
+    const debounced = this.changeDebounces.get(uri);
+    if (!debounced) return;
+    debounced.cancel();
+    this.changeDebounces.delete(uri);
+    const entry = this.entries[uri];
+    if (entry?.opened) {
+      await this.sendChange(entry);
+    }
+  }
+
   async closeFile(uri: string): Promise<void> {
+    this.changeDebounces.get(uri)?.cancel();
+    this.changeDebounces.delete(uri);
     delete this.entries[uri];
     if (!this.transport.isInitialized()) {
       return;
@@ -560,6 +600,11 @@ export class LSPClientImpl extends EventTarget implements LSPClient {
         this.transport.connect();
       }
       throw new LSPError('Not connected');
+    }
+
+    const uri = (params as any)?.textDocument?.uri;
+    if (typeof uri === 'string') {
+      await this.flushChange(uri);
     }
 
     const retVal = await this.requestInner<Params, Result>(method, params)
