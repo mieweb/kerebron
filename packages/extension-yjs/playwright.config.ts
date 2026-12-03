@@ -18,7 +18,9 @@ export default defineConfig({
   workers: Deno.env.get('CI') ? 1 : undefined,
 
   /* Reporter to use */
-  reporter: 'html',
+  reporter: [
+    ['html', { open: 'never' }],
+  ],
 
   outputDir: __dirname + '/../../test-results',
   snapshotDir: __dirname + '/../../snapshots',
