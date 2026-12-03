@@ -42,10 +42,11 @@ test.describe('Autocomplete', () => {
       },
     );
 
-    await expect.poll(async () => {
-      const popup = page.locator('.kb-popup');
-      return popup.evaluate((el) => el.contains(document.activeElement));
-    }, { timeout: 10000 }).toBe(true);
+    await expect.poll(() => {
+      return page.locator('.kb-popup').evaluateAll((popups) =>
+        popups.some((popup) => popup.contains(document.activeElement))
+      );
+    }, { timeout: 10_000 }).toBe(true);
 
     // Enter picks the selected item and inserts it at the cursor.
     await page.keyboard.press('Enter');

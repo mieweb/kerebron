@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { caretRowCol } from './editor.ts';
+
 test.describe('Code block navigation', () => {
   test('should keep DOM caret and ProseMirror selection in sync while navigating', async ({ page }) => {
     await page.goto('/examples-frame/browser-lsp/');
@@ -11,7 +13,8 @@ test.describe('Code block navigation', () => {
     });
 
     const codeBlock = page.locator('.codecrock[contenteditable]').first();
-    await codeBlock.click();
+    await codeBlock.click({ position: { x: 1, y: 1 } });
+    expect(await caretRowCol(page)).toEqual([0, 0]);
     await page.keyboard.press('Home');
 
     const read = () =>
