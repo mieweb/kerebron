@@ -5,12 +5,7 @@ import {
   ResolvedPos,
   Slice,
 } from 'prosemirror-model';
-import {
-  AllSelection,
-  EditorState,
-  TextSelection,
-  Transaction,
-} from 'prosemirror-state';
+import { EditorState, TextSelection, Transaction } from 'prosemirror-state';
 
 import { type CoreEditor, Extension } from '@kerebron/editor';
 import type {
@@ -216,21 +211,6 @@ function sliceHasOnlyText(slice: Slice) {
   return slice.content.content.every((node) => node.isInline);
 }
 
-const selectAll: CommandFactory = () => {
-  return function (
-    state: EditorState,
-    dispatch?: (tr: Transaction) => void,
-    view?: EditorView,
-  ) {
-    const tr = state.tr.setSelection(new AllSelection(state.doc));
-    if (view) {
-      view.dispatch(tr);
-    }
-
-    return true;
-  };
-};
-
 function textPositionsToResolvedPos(
   textPosVec: number[],
   doc: Node,
@@ -391,7 +371,6 @@ export class ExtensionSelection extends Extension {
   override getCommandFactories(editor: CoreEditor): Partial<CommandFactories> {
     this.editor = editor;
     return {
-      'selectAll': () => selectAll(),
       'selectText': (...args) => selectText(...args),
     };
   }

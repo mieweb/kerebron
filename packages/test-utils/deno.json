@@ -4,6 +4,7 @@
   "imports": {},
   "exports": {
     ".": "./src/test-utils.ts",
+    "./playwright": "./src/playwright.ts",
     "./Diff": "./src/Diff.ts",
     "./OtelTelemetry": "./src/OtelTelemetry.ts",
     "./FileTelemetry": "./src/FileTelemetry.ts"

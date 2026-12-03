@@ -337,7 +337,19 @@ function doWrapInList(
 /// Delete the selection, if there is one.
 const deleteSelection = (): Command => (state, dispatch) => {
   if (state.selection.empty) return false;
-  if (dispatch) dispatch(state.tr.deleteSelection().scrollIntoView());
+
+  let { selection } = state;
+  const retardedWebkitAllSelection = !(selection instanceof AllSelection) &&
+    selection.from <= 1 &&
+    selection.to >= state.doc.content.size - 1;
+  if (retardedWebkitAllSelection) {
+    selection = new AllSelection(state.doc);
+  }
+  if (dispatch) {
+    dispatch(
+      state.tr.setSelection(selection).deleteSelection().scrollIntoView(),
+    );
+  }
   return true;
 };
 

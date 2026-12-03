@@ -1,10 +1,17 @@
 import { expect, test } from '@playwright/test';
+import {
+  attachPlayWrightTelemetry,
+  attachTestDebug,
+} from '@kerebron/test-utils/playwright';
+
+attachTestDebug(test);
 
 test.describe('Autocomplete', () => {
   test('should use dropdown', async ({ page }) => {
     await page.goto('/examples-frame/browser-lsp/');
 
     const editor = page.locator('.kb-editor');
+    await attachPlayWrightTelemetry(page);
 
     // Wait for the initial document to load, otherwise keystrokes go into
     // the empty document and are discarded when loadDocument replaces it.
@@ -34,6 +41,11 @@ test.describe('Autocomplete', () => {
         return select.selectedOptions[0].value;
       },
     );
+
+    await expect.poll(async () => {
+      const popup = page.locator('.kb-popup');
+      return popup.evaluate((el) => el.contains(document.activeElement));
+    }, { timeout: 10000 }).toBe(true);
 
     // Enter picks the selected item and inserts it at the cursor.
     await page.keyboard.press('Enter');

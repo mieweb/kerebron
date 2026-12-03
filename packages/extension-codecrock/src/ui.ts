@@ -8,6 +8,7 @@ import { NodeCodeCrockConfig } from './NodeCodeCrock.ts';
 import { CodeCrock } from './CodeCrock.ts';
 import { initLineNumbers, lineNumberOptions } from './codeCrockLineNumbers.ts';
 import { forwardSelection } from './utils.ts';
+import { Telemetry } from '@kerebron/editor/Telemetry';
 
 export interface CodeNodeView {
   readonly editor: CoreEditor;
@@ -107,14 +108,24 @@ export function addEditable(nodeView: CodeNodeView, editor: CoreEditor) {
     blur(1);
   });
 
-  codeCrock.addEventListener('prepend-empty-line', () => {
+  codeCrock.addEventListener('prepend-empty-line', (event) => {
+    const telemetry: Telemetry = editor.di.resolve('telemetry')!;
+    if (telemetry.enabled) {
+      telemetry.event('codecrock.' + event.type, codeCrock);
+    }
+
     const pos = nodeView.getPos();
     if (typeof pos === 'undefined') {
       return;
     }
     editor.run.insertEmptyParagraph(pos);
   });
-  codeCrock.addEventListener('append-empty-line', () => {
+  codeCrock.addEventListener('append-empty-line', (event) => {
+    const telemetry: Telemetry = editor.di.resolve('telemetry')!;
+    if (telemetry.enabled) {
+      telemetry.event('codecrock.' + event.type, codeCrock);
+    }
+
     const pos = nodeView.getPos();
     if (typeof pos === 'undefined') {
       return;
@@ -122,7 +133,12 @@ export function addEditable(nodeView: CodeNodeView, editor: CoreEditor) {
     editor.run.insertEmptyParagraph(pos + nodeView.node.nodeSize);
   });
 
-  codeCrock.addEventListener('convert-to-paragraph', () => {
+  codeCrock.addEventListener('convert-to-paragraph', (event) => {
+    const telemetry: Telemetry = editor.di.resolve('telemetry')!;
+    if (telemetry.enabled) {
+      telemetry.event('codecrock.' + event.type, codeCrock);
+    }
+
     const pos = nodeView.getPos();
     if (typeof pos === 'undefined') {
       return;
@@ -149,6 +165,11 @@ export function addEditable(nodeView: CodeNodeView, editor: CoreEditor) {
   });
 
   codeCrock.addEventListener('selectionchange', (event) => {
+    const telemetry: Telemetry = editor.di.resolve('telemetry')!;
+    if (telemetry.enabled) {
+      telemetry.event('codecrock.' + event.type, codeCrock);
+    }
+
     forwardSelection(codeCrock, nodeView.view, nodeView.getPos, nodeView.node);
   });
 

@@ -1,5 +1,9 @@
 import { expect, Page, test } from '@playwright/test';
 import { clearEditor } from './editor.ts';
+import {
+  attachPlayWrightTelemetry,
+  attachTestDebug,
+} from '@kerebron/test-utils/playwright';
 
 function caretRowCol(page: Page): Promise<[number, number] | null> {
   return page.evaluate(() => {
@@ -16,16 +20,14 @@ function caretRowCol(page: Page): Promise<[number, number] | null> {
   });
 }
 
+attachTestDebug(test);
+
 test.describe('Code editing', () => {
   test('should enter code text', async ({ page, browserName }) => {
-    test.skip(
-      browserName === 'webkit',
-      'Known WebKit issue https://bugs.webkit.org/show_bug.cgi?id=15256',
-    );
-
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.type('```');
     await page.keyboard.press('Enter');
@@ -50,14 +52,10 @@ test.describe('Code editing', () => {
   });
 
   test('should prepend codeblock', async ({ page, browserName }) => {
-    test.skip(
-      browserName === 'webkit',
-      'Known WebKit issue https://bugs.webkit.org/show_bug.cgi?id=15256',
-    );
-
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.type('```');
     await page.keyboard.press('Enter');
@@ -83,14 +81,10 @@ test.describe('Code editing', () => {
   });
 
   test('should append codeblock', async ({ page, browserName }) => {
-    test.skip(
-      browserName === 'webkit',
-      'Known WebKit issue https://bugs.webkit.org/show_bug.cgi?id=15256',
-    );
-
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.type('```');
     await page.keyboard.press('Enter');
@@ -118,14 +112,10 @@ test.describe('Code editing', () => {
   });
 
   test('should append codeblock from last line of multiline code', async ({ page, browserName }) => {
-    test.skip(
-      browserName === 'webkit',
-      'Known WebKit issue https://bugs.webkit.org/show_bug.cgi?id=15256',
-    );
-
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.type('```');
     await page.keyboard.press('Enter');
@@ -155,14 +145,10 @@ test.describe('Code editing', () => {
   });
 
   test('should navigate with arrows', async ({ page, browserName }) => {
-    test.skip(
-      browserName === 'webkit',
-      'Known WebKit issue https://bugs.webkit.org/show_bug.cgi?id=15256',
-    );
-
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.type('```');
     await page.keyboard.press('Enter');
@@ -203,6 +189,7 @@ test.describe('Code editing', () => {
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.press('Enter');
     await page.keyboard.type('```');
@@ -242,14 +229,10 @@ test.describe('Code editing', () => {
   });
 
   test('should handle backspace at the beginning', async ({ page, browserName }) => {
-    test.skip(
-      browserName === 'webkit',
-      'Known WebKit issue https://bugs.webkit.org/show_bug.cgi?id=15256',
-    );
-
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.type('```');
     await page.keyboard.press('Enter');
@@ -270,14 +253,10 @@ test.describe('Code editing', () => {
   });
 
   test('should backspace last character', async ({ page, browserName }) => {
-    test.skip(
-      browserName === 'webkit',
-      'Known WebKit issue https://bugs.webkit.org/show_bug.cgi?id=15256',
-    );
-
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.type('```');
     await page.keyboard.press('Enter');
@@ -322,6 +301,7 @@ test.describe('Code editing', () => {
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.type('```');
     await page.keyboard.press('Enter');
@@ -349,6 +329,8 @@ test.describe('Code editing', () => {
     await page.goto('/examples-frame/browser-ui/');
 
     await clearEditor(page);
+
+    await attachPlayWrightTelemetry(page);
 
     await page.keyboard.type('Test');
     await page.keyboard.press('Enter');
