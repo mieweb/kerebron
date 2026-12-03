@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+import { caretRowCol } from './editor.ts';
+
 // Regression tests for NodeViewCodeCrock.update() + CodeCrock composition
 // reconciliation (packages/extension-codecrock/src/CodeCrock.ts).
 
@@ -75,7 +77,8 @@ test.describe('CodeCrock composition with external document change', () => {
     await expect
       .poll(() => getDocText(page), { timeout: 5_000 })
       .toBe('abc');
-    await codeBlock.click();
+    await codeBlock.click({ position: { x: 1, y: 1 } });
+    expect(await caretRowCol(page)).toEqual([0, 0]);
     await page.keyboard.press('End');
     await expect
       .poll(() => getDomText(page), { timeout: 5_000 })
@@ -134,7 +137,8 @@ test.describe('CodeCrock composition review claims', () => {
     await expect
       .poll(() => getDocText(page), { timeout: 5_000 })
       .toBe('abc');
-    await codeBlock.click();
+    await codeBlock.click({ position: { x: 1, y: 1 } });
+    expect(await caretRowCol(page)).toEqual([0, 0]);
     await page.keyboard.press('End');
     await expect
       .poll(() => getDomText(page), { timeout: 5_000 })

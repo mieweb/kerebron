@@ -1,17 +1,19 @@
 import { expect, test } from '@playwright/test';
 
-// Regression test for CodeCrock.restore()
-// (packages/extension-codecrock/src/CodeCrock.ts).
-//
-// Bug history: restore() resolved positions with a strict '>' comparison,
-// so a caret position equal to the full text length (right after a
-// trailing '\n' inserted by Enter at the end of the block) matched no text
-// node. The fallback put the selection on the editor element itself
-// (clientRectCount === 0), leaving the caret without a rendered position:
-// the user was "not in the new line" and had to press Enter twice.
+import {
+  attachPlayWrightTelemetry,
+  attachTestDebug,
+} from '@kerebron/test-utils/playwright';
+
+import { caretRowCol } from './editor.ts';
+
+attachTestDebug(test);
+
 test.describe('CodeCrock Enter at end of code block', () => {
   test('single Enter at end of block moves caret to the new line', async ({ page }) => {
     await page.goto('/examples-frame/browser-lsp/');
+    await attachPlayWrightTelemetry(page);
+
     const editor = page.locator('.kb-editor');
     await expect(editor).toContainText('Javascript lsp test');
     // Let the initial workspace snapshot and LSP diagnostics settle.
@@ -61,8 +63,9 @@ test.describe('CodeCrock Enter at end of code block', () => {
 
     // Move to the end of the block like a user (Control+End is not
     // handled — separate issue), then type to the end of the last line.
-    await codeBlock.click();
-    await page.keyboard.press('End');
+    await codeBlock.click({ position: { x: 1, y: 1 } });
+    expect(await caretRowCol(page)).toEqual([0, 0]);
+    await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('End');
     await page.keyboard.type('tail');
@@ -104,6 +107,8 @@ test.describe('CodeCrock Enter at end of code block', () => {
   // restore() path runs from an empty-DOM state.
   test('Enter after select-all, delete and retyping moves caret to the new line', async ({ page }) => {
     await page.goto('/examples-frame/browser-lsp/');
+    await attachPlayWrightTelemetry(page);
+
     const editor = page.locator('.kb-editor');
     await expect(editor).toContainText('Javascript lsp test');
     await expect(page.locator('.kb-lsp__error')).toHaveCount(1, {
@@ -154,7 +159,8 @@ test.describe('CodeCrock Enter at end of code block', () => {
         };
       });
 
-    await codeBlock.click();
+    await codeBlock.click({ position: { x: 1, y: 1 } });
+    expect(await caretRowCol(page)).toEqual([0, 0]);
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Delete');
     await page.keyboard.type('fresh');
@@ -170,7 +176,6 @@ test.describe('CodeCrock Enter at end of code block', () => {
       .toBe('fresh\n');
 
     const caret = await getCaretState();
-    console.log('CARET_AFTER_ENTER', JSON.stringify(caret));
     expect(caret.focused).toBe(true);
     expect(caret.inTextNode).toBe(true);
     expect(caret.textBeforeCaret.endsWith('\n')).toBe(true);

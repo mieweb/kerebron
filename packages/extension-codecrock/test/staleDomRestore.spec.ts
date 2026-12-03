@@ -1,22 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-// Regression test for NodeViewCodeCrock.update()
-// (packages/extension-codecrock/src/NodeViewCodeCrock.ts).
-//
-// Guard history: update() used to skip syncing the DOM when the incoming
-// doc text equaled the text last pushed from CodeCrock to ProseMirror
-// (lastPushed, an equality-based echo-suppression guard). That failed on
-// the ABA pattern: type 'A' (lastPushed = 'A' + base), external txn replaces
-// the block with 'B', external txn / undo restores 'A + base' — the restore
-// equaled lastPushed, so the guard skipped the sync and the DOM stayed at
-// 'B' while the doc said 'A + base'. The next keystroke then pushed the stale
-// DOM text through CodeReplaceEvent and overwrote the restored document.
-//
-// The lastPushed shortcut was removed; only IME composition may skip
-// syncing. Echo transactions are a no-op via computeChange() returning
-// null when DOM text already matches the doc. This test pins that: after
-// an external replace + restore, the focused DOM must resync, and the next
-// keystroke must build on the restored document.
+import { caretRowCol } from './editor.ts';
+
 test.describe('CodeCrock stale DOM after external restore', () => {
   test('external restore of previously typed text must resync the focused CodeCrock DOM', async ({ page }) => {
     await page.goto('/examples-frame/browser-lsp/');
@@ -79,7 +64,8 @@ test.describe('CodeCrock stale DOM after external restore', () => {
 
     // Focus the first code block and type 'A' at its start. This is the
     // keystroke whose echo transaction the old lastPushed guard suppressed.
-    await codeBlock.click();
+    await codeBlock.click({ position: { x: 1, y: 1 } });
+    expect(await caretRowCol(page)).toEqual([0, 0]);
     await page.keyboard.press('Home');
     await page.keyboard.type('A');
     await expect

@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+import { caretRowCol } from './editor.ts';
+
 // Regression test for the NodeViewCodeCrock update() guard: while a code
 // block is focused, an external document change (collaborative edit or
 // programmatic replacement) must still sync the CodeCrock DOM. Otherwise
@@ -16,7 +18,8 @@ test.describe('CodeCrock external update while focused', () => {
     });
 
     const codeBlock = page.locator('.codecrock[contenteditable]').first();
-    await codeBlock.click();
+    await codeBlock.click({ position: { x: 1, y: 1 } });
+    expect(await caretRowCol(page)).toEqual([0, 0]);
     await page.keyboard.press('Home');
 
     // External, programmatic document change: replace the whole code

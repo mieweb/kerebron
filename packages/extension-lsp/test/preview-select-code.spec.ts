@@ -23,6 +23,7 @@ test.describe('Markdown preview', () => {
     // Focus the code block and wait for the preview to have content.
     const codeBlock = page.locator('.codecrock[contenteditable]').first();
     await codeBlock.click({ position: { x: 1, y: 1 } });
+    expect(await caretRowCol(page)).toEqual([0, 0]);
     await expect
       .poll(async () =>
         page.evaluate(() =>
@@ -30,8 +31,6 @@ test.describe('Markdown preview', () => {
         )
       )
       .toBeGreaterThan(50);
-
-    expect(await caretRowCol(page)).toEqual([0, 0]);
 
     // Select `console.warn` (12 chars) on the last code line.
     await page.keyboard.press('ArrowDown'); // to the second code line
