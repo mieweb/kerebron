@@ -53,7 +53,9 @@ export async function install({ app }: { app: Hono }) {
 
       const subPath = c.req.path;
 
-      const proxyUrl = `${devProxyUrl}${subPath}${queryString}`;
+      const proxyUrl = queryString.includes('code=')
+        ? `${devProxyUrl}${subPath}`
+        : `${devProxyUrl}${subPath}${queryString}`;
 
       return proxyWs(proxyUrl, {
         ...c.req, // optional, specify only when forwarding all the request data (including credentials) is necessary.

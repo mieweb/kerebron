@@ -18,6 +18,8 @@ app.use(
   }),
 );
 
+(await import('./deno/mock-oidc.ts')).install({ app });
+(await import('./deno/auth.ts')).install({ app });
 (await import('./deno/yjs.ts')).install({ app, upgradeWebSocket });
 (await import('./deno/lsp.ts')).install({ app, upgradeWebSocket });
 await (await import('./deno/devViteProxy.ts')).install({ app });

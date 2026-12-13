@@ -1,6 +1,7 @@
 export interface User {
   id: string;
   name: string;
+  canLogout?: boolean;
 }
 
 export function generateBlankUser(): User {

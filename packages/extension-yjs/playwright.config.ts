@@ -38,7 +38,7 @@ export default defineConfig({
   },
 
   webServer: {
-    command: 'deno task dev',
+    command: 'deno task dev:test',
     url: 'http://localhost:8000',
     reuseExistingServer: !Deno.env.get('CI'),
     timeout: 120 * 1000,

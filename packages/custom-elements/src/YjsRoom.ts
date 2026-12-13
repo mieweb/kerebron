@@ -22,22 +22,26 @@ export default class YjsRoom extends HTMLElement {
 
   async connectedCallback() {
     this.controller.bindEvents(this);
-    this.controller.addEventListener('change-room', (event) => {
+    this.controller.addEventListener('kerebron:room-change', (event) => {
       if (!this.isConnected) {
         return;
       }
       this.renderForm();
       this.dispatchEvent(
-        new CustomEvent(event.type, { detail: (event as CustomEvent).detail }),
+        new CustomEvent('room-change', {
+          detail: (event as CustomEvent).detail,
+        }),
       );
     });
-    this.controller.addEventListener('change-user', (event) => {
+    globalThis.addEventListener('kerebron:user-change', (event) => {
       if (!this.isConnected) {
         return;
       }
       this.renderForm();
       this.dispatchEvent(
-        new CustomEvent(event.type, { detail: (event as CustomEvent).detail }),
+        new CustomEvent('user-change', {
+          detail: (event as CustomEvent).detail,
+        }),
       );
     });
     await this.controller.init();

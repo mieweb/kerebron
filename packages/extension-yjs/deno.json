@@ -12,6 +12,7 @@
     "./YjsEditorKit": "./src/YjsEditorKit.ts",
     "./YjsProvider": "./src/YjsProvider.ts",
     "./WebsocketProvider": "./src/WebsocketProvider.ts",
+    "./auth": "./src/auth.ts",
     "./MarkYChange": "./src/MarkYChange.ts",
     "./ui/RoomController": "./src/ui/RoomController.ts",
     "./debug": "./src/debug.ts"

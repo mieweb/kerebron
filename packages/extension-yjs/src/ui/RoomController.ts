@@ -19,6 +19,18 @@ export class RoomController extends EventTarget {
     globalThis.addEventListener('hashchange', this.hashCallback);
     await this.fetch();
     this.hashChange();
+
+    globalThis.addEventListener('kerebron:user-change', (event) => {
+      if (event instanceof CustomEvent && event.detail.user) {
+        this.user = event.detail.user;
+        localStorage.setItem('kerebron:user', JSON.stringify(this.user));
+      }
+    });
+
+    globalThis.addEventListener('kerebron:user-logout', () => {
+      this.user = generateBlankUser();
+      localStorage.removeItem('kerebron:user');
+    });
   }
 
   async fetch() {
@@ -54,19 +66,23 @@ export class RoomController extends EventTarget {
       ? globalThis.parent.location
       : globalThis.location;
     location.hash = 'room:' + this.roomID;
-    const event = new CustomEvent('change-room', {
+    const event = new CustomEvent('kerebron:room-change', {
       detail: this.roomID,
     });
     this.dispatchEvent(event);
   }
 
-  onUserChange() {
-    localStorage.setItem('kerebron:user', JSON.stringify(this.user));
+  onLogout() {
+    sessionStorage?.removeItem('kerebron:oidc-credentials');
+    const event = new CustomEvent('kerebron:user-logout', {});
+    globalThis.dispatchEvent(event);
+  }
 
-    const event = new CustomEvent('change-user', {
+  onUserChange() {
+    const event = new CustomEvent('kerebron:user-change', {
       detail: this.user,
     });
-    this.dispatchEvent(event);
+    globalThis.dispatchEvent(event);
   }
 
   async newRoom() {
@@ -94,6 +110,9 @@ export class RoomController extends EventTarget {
               form.querySelector('user-input')?.getAttribute('value') ||
               this.user.name;
             this.onUserChange();
+            break;
+          case 'logout-button':
+            this.onLogout();
             break;
           case 'new-room-button':
             this.newRoom();

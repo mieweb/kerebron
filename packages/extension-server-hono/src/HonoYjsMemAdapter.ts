@@ -1,16 +1,24 @@
+import * as process from 'node:process';
+
 import { WSContext, WSEvents } from 'hono/ws';
 
 import * as Y from 'yjs';
 import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
+import * as authProtocol from 'y-protocols/auth';
 
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
+
+import { OidcConfg } from '@kerebron/editor/rfc';
+
 import { HonoWsAdapter } from './mod.ts';
+import { rfc8414, rfcOauthClient } from './rfc.ts';
 
 export const messageType = {
   sync: 0,
   awareness: 1,
+  auth: 2,
 };
 
 export const docs: Map<string, Y.Doc> = new Map();
@@ -134,12 +142,45 @@ export class HonoYjsMemAdapter implements HonoWsAdapter {
     this.roomNames.add(roomName);
   }
 
-  upgradeWebSocket(roomName: string): WSEvents<WebSocket> {
+  upgradeWebSocket(
+    roomName: string,
+    auth: { email?: string; serverUrl: string },
+  ): WSEvents<WebSocket> {
     const doc = getYDoc(roomName, gcEnabled);
 
     return {
       onOpen: (evt: Event, wsContext: WSContext<WebSocket>) => {
         if (!wsContext.raw) {
+          return;
+        }
+
+        if (!auth.email) {
+          if (!process.env.OIDC_ISSUER) {
+            throw new Error('No process.env.OIDC_ISSUER');
+          }
+          const discovery_url = (process.env.OIDC_CORS_DISCOVERY_PROXY_URL
+            ? '/cors/.well-known/openid-configuration'
+            : '') || process.env.OIDC_DISCOVERY_URL;
+          if (!discovery_url) {
+            throw new Error(
+              'No process.env.OIDC_DISCOVERY_URL or process.env.OIDC_CORS_DISCOVERY_PROXY_URL',
+            );
+          }
+
+          const config: OidcConfg = {
+            issuer: process.env.OIDC_ISSUER,
+            discovery_url,
+            ...rfcOauthClient(auth.serverUrl.toString()),
+            ...rfc8414(auth.serverUrl.toString()),
+          };
+
+          const encoder = encoding.createEncoder();
+          encoding.writeVarUint(encoder, messageType.auth);
+          authProtocol.writePermissionDenied(
+            encoder,
+            JSON.stringify(config),
+          );
+          this.send(wsContext.raw, encoding.toUint8Array(encoder));
           return;
         }
 

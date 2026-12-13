@@ -21,9 +21,6 @@ import {
 // @todo - this should depend on awareness.outdatedTime
 const messageReconnectTimeout = 30000;
 
-const permissionDeniedHandler = (provider: WebsocketProvider, reason: string) =>
-  console.warn(`Permission denied to access ${provider.url}.\n${reason}`);
-
 const readMessage = (
   provider: WebsocketProvider,
   buf: Uint8Array,
@@ -173,6 +170,7 @@ interface WebsocketProviderOpts {
   resyncInterval: number; // Request server state every `resyncInterval` milliseconds
   maxBackoffTime: number; // Maximum amount of time to wait before trying to reconnect (we try to reconnect using exponential backoff)
   disableBc: boolean; // Disable cross-tab BroadcastChannel communication
+  auth?: (provider: WebsocketProvider, reason?: string) => Promise<boolean>;
 }
 
 /**
@@ -223,23 +221,39 @@ export class WebsocketProvider extends EventTarget implements YjsProvider {
   private _exitHandler: () => void;
   private _checkInterval: number;
   setupWSTimeout: number | undefined;
+  auth?: (provider: WebsocketProvider, reason?: string) => Promise<boolean>;
 
   constructor(
     serverUrl: string,
     roomname: string,
     doc: Y.Doc,
-    opts: WebsocketProviderOpts = {
+    optsParams: Partial<WebsocketProviderOpts> = {},
+  ) {
+    super();
+
+    const DEFAULT_OPTS: WebsocketProviderOpts = {
       connect: true,
-      awareness: new awarenessProtocol.Awareness(doc),
+      awareness: optsParams.awareness ?? new awarenessProtocol.Awareness(doc),
       params: {},
       protocols: [],
       WebSocketPolyfill: WebSocket,
       resyncInterval: -1,
       maxBackoffTime: 2500,
       disableBc: false,
-    },
-  ) {
-    super();
+    };
+
+    optsParams = { ...optsParams };
+
+    for (
+      const k of Object.keys(DEFAULT_OPTS) as (keyof WebsocketProviderOpts)[]
+    ) {
+      if ('undefined' === typeof optsParams[k]) {
+        Object.assign(optsParams, { [k]: DEFAULT_OPTS[k] });
+      }
+    }
+
+    const opts = optsParams as WebsocketProviderOpts;
+
     // ensure that serverUrl does not end with /
     this.serverUrl = serverUrl;
     this.roomname = roomname;
@@ -250,7 +264,7 @@ export class WebsocketProvider extends EventTarget implements YjsProvider {
     }
     this.bcChannel = this.serverUrl + '/' + roomname;
     this.bc = new BroadcastChannel(this.bcChannel);
-    this.maxBackoffTime = opts.maxBackoffTime;
+    this.maxBackoffTime = opts.maxBackoffTime || DEFAULT_OPTS.maxBackoffTime;
     this.params = opts.params;
     this.protocols = opts.protocols;
     this._WS = opts.WebSocketPolyfill;
@@ -260,6 +274,7 @@ export class WebsocketProvider extends EventTarget implements YjsProvider {
     this.messageHandlers = this.setupMessageHandlers();
     this.wsLastMessageReceived = 0;
     this.shouldConnect = opts.connect;
+    this.auth = opts.auth;
 
     if (opts.resyncInterval > 0) {
       this._resyncInterval = setInterval(() => {
@@ -446,7 +461,13 @@ export class WebsocketProvider extends EventTarget implements YjsProvider {
     }
   }
 
-  connect() {
+  async connect() {
+    if (this.auth) {
+      if (!await this.auth(this)) {
+        return;
+      }
+    }
+
     this.shouldConnect = true;
     if (!this.wsconnected && !this.ws) {
       setupWS(this);
@@ -519,10 +540,21 @@ export class WebsocketProvider extends EventTarget implements YjsProvider {
       authProtocol.readAuthMessage(
         decoder,
         provider.doc,
-        (_ydoc, reason) => permissionDeniedHandler(provider, reason),
+        (_ydoc, reason) => this.permissionDeniedHandler(provider, reason),
       );
     };
 
     return messageHandlers;
+  }
+
+  async permissionDeniedHandler(provider: WebsocketProvider, reason: string) {
+    try {
+      if (this.auth) {
+        this.auth(this, reason);
+        return;
+      }
+    } catch {
+      console.warn(`Permission denied to access ${provider.url}.\n${reason}`);
+    }
   }
 }

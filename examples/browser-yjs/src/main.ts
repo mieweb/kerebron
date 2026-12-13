@@ -17,6 +17,26 @@ const editor = CoreEditor.create({
 
 attachMenu(editor);
 
-const example = await import('./example.md?raw');
-const buffer = new TextEncoder().encode(example.default);
-await editor.loadDocument('text/x-markdown', buffer);
+window.addEventListener('load', async () => {
+  const example = await import('./example.md?raw');
+  const buffer = new TextEncoder().encode(example.default);
+  await editor.loadDocument('text/x-markdown', buffer);
+
+  const docUrl = globalThis.location.hash.slice(1);
+  let roomId;
+  if (docUrl.startsWith('room:')) {
+    roomId = docUrl.substring('room:'.length);
+  } else {
+    roomId = String(Math.random());
+    globalThis.location.hash = 'room:' + roomId;
+  }
+
+  let user;
+
+  if (roomId) {
+    editor.chain().changeRoom(roomId).run();
+  }
+  if (user) {
+    editor.chain().changeUser(user).run();
+  }
+});

@@ -12,24 +12,33 @@ export const roomTemplateRegistry: TemplatesRegistry = {
       roomIDs: Set<string>;
     },
   ): DOMOutputSpec => {
-    const userBtn = ['button', {
-      name: 'change-name-button',
-      type: 'button',
-    }, 'Change name'];
+    const userGroup: [string, ...any[]] = ['fieldset'];
 
-    const userInput = ['label', 'User', ['input', {
-      type: 'text',
-      size: 10,
-      name: 'user-input',
-      placeholder: 'Username',
-      value: user.name,
-    }], userBtn];
+    if (user.canLogout) {
+      const userBtn = ['button', {
+        name: 'logout-button',
+        type: 'button',
+      }, 'Logout'];
 
-    const userGroup = [
-      'fieldset',
-      userInput,
-      ,
-    ];
+      const userInput = ['span', 'User: ' + user.name, userBtn];
+
+      userGroup.push(userInput);
+    } else {
+      const userBtn = ['button', {
+        name: 'change-name-button',
+        type: 'button',
+      }, 'Change name'];
+
+      const userInput = ['label', 'User', ['input', {
+        type: 'text',
+        size: 10,
+        name: 'user-input',
+        placeholder: 'Username',
+        value: user.name,
+      }], userBtn];
+
+      userGroup.push(userInput);
+    }
 
     const roomElements: Array<DOMOutputSpec> = [];
     if (roomIDs.size > 0) {
