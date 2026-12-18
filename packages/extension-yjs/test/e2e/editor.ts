@@ -49,6 +49,20 @@ export async function waitForDocsEqual(
     .toContain(text);
 }
 
+export function autoAcceptDialogs(page: Page) {
+  page.on('dialog', (dialog) => {
+    if (dialog.message().indexOf('Do you want to login') > -1) {
+      dialog.accept();
+    }
+  });
+}
+
+export async function authorizeIfNeeded(page: Page) {
+  const authorize = page.getByRole('link', { name: 'Authorize' });
+  await authorize.click({ timeout: 15_000 });
+  await expect(page.locator('.kb-editor')).toBeVisible({ timeout: 15_000 });
+}
+
 // The editor instance is exposed on the wrapper element (.kb-component),
 // but a Playwright Locator cannot access DOM element properties directly,
 // so the commands must be invoked inside page.evaluate().

@@ -1,7 +1,13 @@
 import { Browser, expect, test } from '@playwright/test';
 import { chromium } from '@playwright/test';
 
-import { joinRoom, waitForDocsEqual, waitForDocText } from './editor.ts';
+import {
+  authorizeIfNeeded,
+  autoAcceptDialogs,
+  joinRoom,
+  waitForDocsEqual,
+  waitForDocText,
+} from './editor.ts';
 
 test.describe('Real-time collaboration', () => {
   let browser1: Browser;
@@ -25,9 +31,15 @@ test.describe('Real-time collaboration', () => {
     const page1 = await context1.newPage();
     const page2 = await context2.newPage();
 
+    autoAcceptDialogs(page1);
+    autoAcceptDialogs(page2);
+
     // Both users open the application
     await page1.goto('/examples-frame/browser-yjs/');
     await page2.goto('/examples-frame/browser-yjs/');
+
+    await authorizeIfNeeded(page1);
+    await authorizeIfNeeded(page2);
 
     const editorElement1 = page1.locator('.kb-editor');
     const editorElement2 = page2.locator('.kb-editor');

@@ -11,6 +11,8 @@
     "./search": "./src/search/mod.ts",
     "./user": "./src/user/mod.ts",
     "./utilities": "./src/utilities/mod.ts",
+    "./rfc": "./src/utilities/rfc.ts",
+    "./jwt": "./src/utilities/jwt.ts",
     "./frontmatter": "./src/utilities/frontmatter.ts",
     "./Telemetry": "./src/utilities/Telemetry.ts",
     "./uri": "./src/utilities/uriStore.ts",

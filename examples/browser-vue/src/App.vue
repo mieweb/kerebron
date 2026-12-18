@@ -1,5 +1,5 @@
 <template>
-  <my-yjs-room @change-room="setRoom" @change-user="setUser" ref="roomSelector" />
+  <my-yjs-room @room-change="setRoom" @user-change="setUser" ref="roomSelector" />
   <EditorYjs :roomId="roomId" :user="user" />
 </template>
 

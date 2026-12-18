@@ -126,7 +126,7 @@ window.addEventListener('load', async () => {
   });
 
   const switcher = document.querySelector('my-yjs-room')!;
-  switcher.addEventListener('change-room', async (ev) => {
+  globalThis.addEventListener('kerebron:room-change', async (ev) => {
     if ('detail' in ev) {
       roomId = ev.detail as string;
       if (roomId) {
@@ -135,7 +135,7 @@ window.addEventListener('load', async () => {
     }
   });
 
-  switcher.addEventListener('change-user', async (ev) => {
+  globalThis.addEventListener('kerebron:user-change', async (ev) => {
     if ('detail' in ev) {
       user = ev.detail;
       if (user) {

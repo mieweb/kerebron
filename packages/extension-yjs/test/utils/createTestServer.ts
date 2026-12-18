@@ -26,7 +26,13 @@ export async function createTestServer(): Promise<TestServer> {
   app.get(
     '/yjs/:room',
     upgradeWebSocket((c) => {
-      return yjsAdapter.upgradeWebSocket(c.req.param('room'));
+      const email = 'user@example.com';
+      const serverUrl = 'http://localhost:8000';
+
+      return yjsAdapter.upgradeWebSocket(c.req.param('room'), {
+        email,
+        serverUrl: serverUrl.toString(),
+      });
     }),
   );
 

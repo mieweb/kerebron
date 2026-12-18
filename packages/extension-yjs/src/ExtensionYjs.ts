@@ -225,7 +225,7 @@ export class ExtensionYjs extends Extension {
 
             renderForm();
 
-            controller.addEventListener('change-room', (event) => {
+            controller.addEventListener('kerebron:room-change', (event) => {
               if (controller.roomID) {
                 this.editor.chain().changeRoom(controller.roomID).run();
               }
@@ -233,9 +233,9 @@ export class ExtensionYjs extends Extension {
               renderForm();
               popup.remove();
             });
-            controller.addEventListener('change-user', (event) => {
-              if (controller.user) {
-                this.editor.chain().changeUser(controller.user).run();
+            globalThis.addEventListener('kerebron:user-change', (event) => {
+              if (event instanceof CustomEvent && event.detail.user) {
+                this.editor.chain().changeUser(event.detail.user).run();
               }
 
               renderForm();

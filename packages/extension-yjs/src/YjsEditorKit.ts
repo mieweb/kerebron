@@ -7,6 +7,7 @@ import { ExtensionYjs, YjsConfig } from './ExtensionYjs.ts';
 import { CreateYjsProvider, YjsProvider } from './YjsProvider.ts';
 
 import { MarkYChange } from './MarkYChange.ts';
+import { auth } from './auth.ts';
 
 export class YjsEditorKit implements EditorKit {
   name = 'yjs-editor';
@@ -30,6 +31,9 @@ export class YjsEditorKit implements EditorKit {
         url,
         roomId,
         ydoc,
+        {
+          auth,
+        },
       );
 
       return [wsProvider, ydoc];
